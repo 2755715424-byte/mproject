@@ -248,10 +248,12 @@ async def test_full_fusion_e2e(tmp_path: Path):
         detail = (await c_ai.get(f"/api/v1/runs/{runs[0]['trace_id']}")).json()
         assert "tool_calls" in detail
 
-        # 13. 同源前端页可达
+        # 13. 同源前端页与静态资源可达
         r_ui = await c_cs.get("/")
         assert r_ui.status_code == 200
         assert "声阅智脑" in r_ui.text
+        assert (await c_cs.get("/static/styles.css")).status_code == 200
+        assert (await c_cs.get("/static/app.js")).status_code == 200
 
         # 14. OutputValidator 单元测试：拦截越权承诺与幻觉编号
         validator = OutputValidator()
