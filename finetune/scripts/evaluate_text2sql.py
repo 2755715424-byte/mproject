@@ -209,12 +209,15 @@ def print_report(stats: dict[str, Any], label: str) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="3.2 听书问数自动化评测工具")
-    parser.add_argument("--mode", choices=["gold-check", "predictions", "api"], default="gold-check")
+    parser.add_argument("--mode", choices=["gold-check", "predictions", "api", "local-hf"], default="gold-check")
     parser.add_argument("--gold-file", default=str(ROOT / "finetune" / "data" / "eval_gold.jsonl"))
     parser.add_argument("--pred-file", default="")
     parser.add_argument("--base-url", default="http://127.0.0.1:8008/v1")
     parser.add_argument("--api-key", default="EMPTY")
     parser.add_argument("--model", default="audiobook-sql")
+    parser.add_argument("--model-path", default="")
+    parser.add_argument("--lora-path", default="")
+    parser.add_argument("--max-new-tokens", type=int, default=512)
     args = parser.parse_args()
 
     cases = [
@@ -238,6 +241,44 @@ def main() -> int:
             obj = json.loads(line)
             preds[obj["id"]] = obj["response"]
         label = f"predictions ({Path(args.pred_file).name})"
+    elif args.mode == "local-hf":
+        if not args.model_path:
+            print("错误：--mode local-hf 需指定 --model-path", file=sys.stderr)
+            return 1
+        import torch
+        from transformers import AutoModelForCausalLM, AutoTokenizer
+
+        tokenizer = AutoTokenizer.from_pretrained(args.model_path, trust_remote_code=True)
+        model = AutoModelForCausalLM.from_pretrained(
+            args.model_path,
+            torch_dtype="auto",
+            device_map="auto",
+            trust_remote_code=True,
+        )
+        if args.lora_path:
+            from peft import PeftModel
+
+            model = PeftModel.from_pretrained(model, args.lora_path)
+        model.eval()
+
+        preds = {}
+        with torch.no_grad():
+            for c in cases:
+                t0 = time.perf_counter()
+                prompt_text = tokenizer.apply_chat_template(
+                    c["messages"], tokenize=False, add_generation_prompt=True
+                )
+                inputs = tokenizer([prompt_text], return_tensors="pt").to(model.device)
+                gen_ids = model.generate(
+                    **inputs,
+                    max_new_tokens=args.max_new_tokens,
+                    do_sample=False,
+                    pad_token_id=tokenizer.eos_token_id,
+                )
+                new_ids = gen_ids[0][inputs["input_ids"].shape[1]:]
+                preds[c["id"]] = tokenizer.decode(new_ids, skip_special_tokens=True).strip()
+                latencies.append((time.perf_counter() - t0) * 1000.0)
+        label = f"local-hf ({args.model})"
     else:
         import httpx
 
