@@ -130,4 +130,4 @@ docker compose --profile rag up -d
 - [x] **Phase 2**：实现 `audiobook-service`（OLTP 演示库/JWT/幂等写操作）+ `customer-service`（800ms 轮次合并/`snapshot` 插话作废/人工接管/WebSocket）+ `ai-service`（前置分诊/Harness/三重 Validator/轨迹监控）
 - [x] **Phase 3**：实现 `kb-service`（LangGraph 导入+多路召回查询图/ASR 时间戳切片/HyDE+RRF+断崖截断/`[Sx]` 引文与拒答）
 - [x] **Phase 4**：实现 `data-agent`（LangGraph 问数图/三态协议/安全护栏/四阶段联合归因）+ 三视角统一 Web 工作台 + 全链路 E2E 测试通过
-- [ ] **Phase 5（下一步）**：扩充 3.2 训练集并在 AutoDL GPU 完成 `audiobook-sql-7B` SFT + DPO 微调与 4 组消融评测报告
+- [x] **Phase 5**：完成 489 条 SFT + 94 对 DPO 零泄露数据集构造，并在 AutoDL RTX 4090D 上完成 `audiobook-sql-7B` 微调与消融评测（JSON 合法率 **70.0% → 100.0%**、Action **60.0% → 93.3%**、Strict EX **9.5% → 61.9%**、Semantic EX **14.3% → 76.2%**、澄清保留 **25.0% → 100.0%**、模型+护栏安全拦截 **100.0%**），详见 [03_text2sql_finetune_plan.md](docs/03_text2sql_finetune_plan.md)

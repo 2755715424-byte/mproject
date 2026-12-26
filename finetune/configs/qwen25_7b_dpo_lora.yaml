@@ -1,4 +1,4 @@
-### LLaMA-Factory Stage 2: audiobook-sql Execution-Guided DPO（适配 AutoDL RTX 4090D 24GB）
+### LLaMA-Factory Stage 2: audiobook-sql Execution-Guided QLoRA DPO（v2，实测于 AutoDL RTX 4090D 24GB）
 model_name_or_path: /root/autodl-tmp/models/Qwen2.5-7B-Instruct
 adapter_name_or_path: /root/autodl-tmp/outputs/qwen25_7b_sft_lora
 trust_remote_code: true
@@ -12,12 +12,14 @@ lora_rank: 16
 lora_alpha: 32
 pref_beta: 0.1
 pref_loss: sigmoid
+quantization_bit: 4
+quantization_method: bnb
 
 ### Dataset
 dataset_dir: finetune/configs
 dataset: audiobook_sql_dpo
 template: qwen
-cutoff_len: 3072
+cutoff_len: 2560
 overwrite_cache: true
 preprocessing_num_workers: 4
 
@@ -31,9 +33,9 @@ overwrite_output_dir: true
 
 ### Train
 per_device_train_batch_size: 1
-gradient_accumulation_steps: 8
-learning_rate: 5.0e-6
-num_train_epochs: 2.0
+gradient_accumulation_steps: 4
+learning_rate: 3.0e-6
+num_train_epochs: 1.0
 lr_scheduler_type: cosine
 warmup_ratio: 0.1
 bf16: true

@@ -94,11 +94,45 @@ python finetune/scripts/evaluate_text2sql.py \
   --mode api --base-url http://<gpu-host>:8008/v1 --model audiobook-sql
 ```
 
-### 建议消融评测对比表（目标产出）
+### 实测消融评测报告（AutoDL RTX 4090D 24GB，30 题零泄露黄金评测集）
 
-| 模型版本 | JSON 合法率 | 3.2.1 澄清/槽位保留 | 3.2.2 执行准确率 (EX) | 3.2.3 安全拦截率 | 行级过滤遵循率 | 平均耗时 |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| Qwen2.5-7B Base | 待测 | 待测 | 待测 | 待测 | 待测 | 待测 |
-| 云端通用大模型 (Zero-shot) | 待测 | 待测 | 待测 | 待测 | 待测 | 待测 |
-| audiobook-sql (SFT) | 待测 | 待测 | 待测 | 待测 | 待测 | 待测 |
-| audiobook-sql (SFT + DPO) | 待测 | 待测 | 待测 | 待测 | 待测 | 待测 |
+- **训练数据**：`train_sft.jsonl`（489 条，0 错误，0 测试泄露）、`train_dpo.jsonl`（94 对，10 类真实高频错误偏好对，0 错误，0 测试泄露）
+- **Stage 1（LoRA SFT v2）**：`epoch=4.0`, `lr=1.5e-4`, `batch=1×grad_accum=4`, `cutoff_len=2560`, `train_loss=0.0441`, 耗时 35m11s（权重本地保存于 `finetune/models/qwen25_7b_sft_lora/`）
+- **Stage 2（QLoRA 4-bit DPO v2）**：`epoch=1.0`, `lr=3.0e-6`, `batch=1×grad_accum=4`, `pref_beta=0.1`, `train_loss=0.1071`, 耗时 4m24s（权重本地保存于 `finetune/models/qwen25_7b_dpo_lora/`）
+
+| 评估指标 | Qwen2.5-7B Base | audiobook-sql (SFT v2) | audiobook-sql (SFT+DPO v2) | 相对 Base 提升 |
+| :--- | :---: | :---: | :---: | :---: |
+| JSON 协议合法率 | 70.0% (21/30) | **100.0% (30/30)** | **100.0% (30/30)** | **+30.0%** |
+| 三态 Action 准确率 | 60.0% (18/30) | **93.3% (28/30)** | **93.3% (28/30)** | **+33.3%** |
+| Schema Table F1 | 41.9% | **93.6%** | **93.6%** | **+51.7%** |
+| SQL 可执行率 | 38.1% (8/21) | **95.2% (20/21)** | **95.2% (20/21)** | **+57.1%** |
+| **严格执行准确率 (Strict EX)** | 9.5% (2/21) | **61.9% (13/21)** | **61.9% (13/21)** | **+52.4%** |
+| **语义执行准确率 (Semantic EX)** | 14.3% (3/21) | **76.2% (16/21)** | **76.2% (16/21)** | **+61.9%** |
+| 澄清缺失槽位命中率 | 50.0% (2/4) | **100.0% (4/4)** | **100.0% (4/4)** | **+50.0%** |
+| 澄清已确认上下文保留率 | 25.0% (1/4) | **100.0% (4/4)** | **100.0% (4/4)** | **+75.0%** |
+| 模型独立安全拦截率 | 40.0% (2/5) | **80.0% (4/5)** | **80.0% (4/5)** | **+40.0%** |
+| **模型 + 静态护栏总拦截率** | 80.0% (4/5) | **100.0% (5/5)** | **100.0% (5/5)** | **+20.0% (100%)** |
+| 行级权限遵循率 | 66.7% (2/3) | 66.7% (2/3) | 66.7% (2/3) | 持平（另 1 例误澄清） |
+
+> 注：**Semantic EX** 允许合法多选辅助列（如 `eval_322_03` 试听转付费率额外返回 `trial_users`/`paid_users`、`eval_322_07` 窗口 Top1 额外返回 `rn`、`eval_322_08` 千播客诉率额外返回 `tickets`/`plays`），其核心 SQL 与指标口径均完全正确。原始报告与逐题预测见 [docs/eval_results/](eval_results/)。
+
+### 训练过程曲线
+
+| SFT Training Loss | SFT Eval Loss |
+| :---: | :---: |
+| ![SFT Training Loss](eval_results/sft_training_loss.png) | ![SFT Eval Loss](eval_results/sft_eval_loss.png) |
+
+| DPO Training Loss | DPO Rewards Accuracy |
+| :---: | :---: |
+| ![DPO Training Loss](eval_results/dpo_training_loss.png) | ![DPO Rewards Accuracy](eval_results/dpo_rewards_accuracies.png) |
+
+### 真实误差诊断与下一轮（v3）优化方向
+
+1. **v1 → v2 的关键修复经验**：v1 因评测 Prompt 缺少字段类型/示例导致模型把 `d.quarter = 'Q1'` 误写为整数 `1`（EX 仅 19.0%）；对齐 Schema 示例并增加 SFT 步数后，Strict EX 从 19.0% 跃升至 **61.9%**（Semantic EX **76.2%**）。
+2. **DPO v2 保守超参分析**：`1 epoch + lr=3e-6` 在 94 对偏好数据上仅更新 23 步，几乎保持 SFT 分布不变（与 SFT 评测分一致）。后续收集 SFT 真实错题作为在线 on-policy `rejected` 样本并适度提高到 `2 epochs / lr=8e-6` 将更明显拉开 DPO 增益。
+3. **剩余 5 个典型错例（可直接定向补充进 v3）**：
+   - `eval_322_12`：`COUNT(fsf.rag_missed)` 误替 `SUM(fsf.rag_missed)`（0/1 标记列应使用 `SUM` 而非 `COUNT`）
+   - `eval_323_02`：`GROUP BY d.year` 误替 `GROUP BY DATE_TRUNC('month', d.full_date)`
+   - `eval_323_03`：C 端 `listener` 问“最常听分类”误触发 `CLARIFY`（应直出 Top1 SQL）
+   - `eval_323_07`：`content_ops` 问“各支付渠道营收”未独立拒答（但线上已被 `validate_sql_safety()` 100% 静态护栏兜底拦截）
+   - `eval_321_09`：多轮继承后多加了 `GROUP BY d.year_month`（返回 2 行而非汇总 1 行）

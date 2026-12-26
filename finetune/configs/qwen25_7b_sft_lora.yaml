@@ -1,4 +1,4 @@
-### LLaMA-Factory Stage 1: audiobook-sql LoRA SFT（适配 AutoDL 单卡 RTX 4090D 24GB）
+### LLaMA-Factory Stage 1: audiobook-sql LoRA SFT（v2，实测于 AutoDL 单卡 RTX 4090D 24GB）
 model_name_or_path: /root/autodl-tmp/models/Qwen2.5-7B-Instruct
 trust_remote_code: true
 
@@ -15,7 +15,7 @@ lora_dropout: 0.05
 dataset_dir: finetune/configs
 dataset: audiobook_sql_sft
 template: qwen
-cutoff_len: 3072
+cutoff_len: 2560
 overwrite_cache: true
 preprocessing_num_workers: 4
 
@@ -28,10 +28,10 @@ plot_loss: true
 overwrite_output_dir: true
 
 ### Train
-per_device_train_batch_size: 2
-gradient_accumulation_steps: 8
-learning_rate: 1.0e-4
-num_train_epochs: 3.0
+per_device_train_batch_size: 1
+gradient_accumulation_steps: 4
+learning_rate: 1.5e-4
+num_train_epochs: 4.0
 lr_scheduler_type: cosine
 warmup_ratio: 0.05
 bf16: true
@@ -40,6 +40,6 @@ ddp_timeout: 180000000
 
 ### Eval
 val_size: 0.1
-per_device_eval_batch_size: 2
+per_device_eval_batch_size: 1
 eval_strategy: steps
 eval_steps: 100
