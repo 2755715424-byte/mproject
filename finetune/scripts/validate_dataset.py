@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -135,6 +136,10 @@ def check_eval_gold(conn, path: Path) -> tuple[int, list[str]]:
     return len(items), errors
 
 
+def _norm_q(text: str) -> str:
+    return re.sub(r"[\s？?。！!，,：:、；;“”\"'‘’（）()]+", "", text.lower())
+
+
 def main() -> int:
     data_dir = ROOT / "finetune" / "data"
     conn = create_mock_dw(":memory:")
@@ -148,6 +153,35 @@ def main() -> int:
     print(f"seed_sft.jsonl : {sft_n} 条, 错误 {len(sft_e)}")
     print(f"seed_dpo.jsonl : {dpo_n} 对, 错误 {len(dpo_e)}")
     print(f"eval_gold.jsonl: {eval_n} 条, 错误 {len(eval_e)}")
+
+    eval_qs = {
+        _norm_q(m["content"])
+        for c in load_jsonl(data_dir / "eval_gold.jsonl")
+        for m in c.get("messages", [])
+        if m.get("role") == "user"
+    }
+
+    if (data_dir / "train_sft.jsonl").exists():
+        ts_n, ts_e = check_sft(conn, data_dir / "train_sft.jsonl")
+        leak = sum(
+            1 for r in load_jsonl(data_dir / "train_sft.jsonl")
+            if _norm_q(next((m["content"] for m in reversed(r["messages"]) if m["role"] == "user"), "")) in eval_qs
+        )
+        if leak:
+            ts_e.append(f"[LEAK] train_sft.jsonl 与 eval_gold.jsonl 存在 {leak} 条问题重叠")
+        print(f"train_sft.jsonl: {ts_n} 条, 错误 {len(ts_e)}, 测试泄露 {leak}")
+        all_errors.extend(ts_e)
+
+    if (data_dir / "train_dpo.jsonl").exists():
+        td_n, td_e = check_dpo(conn, data_dir / "train_dpo.jsonl")
+        leak_d = sum(
+            1 for r in load_jsonl(data_dir / "train_dpo.jsonl")
+            if _norm_q(next((m["value"] for m in reversed(r["conversations"]) if m["from"] == "human"), "")) in eval_qs
+        )
+        if leak_d:
+            td_e.append(f"[LEAK] train_dpo.jsonl 与 eval_gold.jsonl 存在 {leak_d} 条问题重叠")
+        print(f"train_dpo.jsonl: {td_n} 对, 错误 {len(td_e)}, 测试泄露 {leak_d}")
+        all_errors.extend(td_e)
 
     if all_errors:
         print("\n=== 校验失败详情 ===")

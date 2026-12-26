@@ -1,5 +1,5 @@
-### LLaMA-Factory Stage 1: audiobook-sql LoRA SFT 配置（适配单张 24GB 4090）
-model_name_or_path: Qwen/Qwen2.5-7B-Instruct
+### LLaMA-Factory Stage 1: audiobook-sql LoRA SFT（适配 AutoDL 单卡 RTX 4090D 24GB）
+model_name_or_path: /root/autodl-tmp/models/Qwen2.5-7B-Instruct
 trust_remote_code: true
 
 ### Method
@@ -15,14 +15,15 @@ lora_dropout: 0.05
 dataset_dir: finetune/configs
 dataset: audiobook_sql_sft
 template: qwen
-cutoff_len: 4096
+cutoff_len: 3072
 overwrite_cache: true
 preprocessing_num_workers: 4
 
-### Output
-output_dir: finetune/output/qwen25_7b_sft_lora
+### Output (写入数据盘避免爆 30GB 系统盘)
+output_dir: /root/autodl-tmp/outputs/qwen25_7b_sft_lora
 logging_steps: 10
 save_steps: 100
+save_total_limit: 2
 plot_loss: true
 overwrite_output_dir: true
 
