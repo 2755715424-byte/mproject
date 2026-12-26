@@ -1,0 +1,40 @@
+### LLaMA-Factory Stage 2: audiobook-sql Execution-Guided DPO 配置
+model_name_or_path: Qwen/Qwen2.5-7B-Instruct
+adapter_name_or_path: finetune/output/qwen25_7b_sft_lora
+trust_remote_code: true
+
+### Method
+stage: dpo
+do_train: true
+finetuning_type: lora
+lora_target: all
+lora_rank: 16
+lora_alpha: 32
+pref_beta: 0.1
+pref_loss: sigmoid
+
+### Dataset
+dataset_dir: finetune/configs
+dataset: audiobook_sql_dpo
+template: qwen
+cutoff_len: 4096
+overwrite_cache: true
+preprocessing_num_workers: 4
+
+### Output
+output_dir: finetune/output/qwen25_7b_dpo_lora
+logging_steps: 10
+save_steps: 100
+plot_loss: true
+overwrite_output_dir: true
+
+### Train
+per_device_train_batch_size: 1
+gradient_accumulation_steps: 8
+learning_rate: 5.0e-6
+num_train_epochs: 1.0
+lr_scheduler_type: cosine
+warmup_ratio: 0.1
+bf16: true
+gradient_checkpointing: true
+ddp_timeout: 180000000

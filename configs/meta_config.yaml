@@ -1,0 +1,587 @@
+# ============================================================
+# 声阅智脑 · 听书星型数仓元数据目录 (meta_config.yaml)
+# 改编自「掌柜问数」data-agent/conf/meta_config.yaml
+# 用于：ES 全文/向量召回构建、Prompt Schema 注入、微调数据合成
+# ============================================================
+
+tables:
+  - name: dim_date
+    role: dim
+    description: 日期维度表，用于按天、月、季度、周末维度分析播放、付费与客诉趋势。
+    columns:
+      - name: date_id
+        role: primary_key
+        type: INT
+        description: 日期主键，格式 yyyyMMdd。
+        alias: [日期ID, 天]
+        examples: [20251001, 20260301]
+        sync: false
+      - name: full_date
+        role: dimension
+        type: DATE
+        description: 标准日期。
+        alias: [日期, 完整日期]
+        examples: ["2026-01-15", "2026-03-01"]
+        sync: false
+      - name: year
+        role: dimension
+        type: INT
+        description: 年份。
+        alias: [年, 年度]
+        examples: [2025, 2026]
+        sync: false
+      - name: quarter
+        role: dimension
+        type: VARCHAR
+        description: 季度标识。
+        alias: [季度, Q]
+        examples: [Q1, Q4]
+        sync: true
+      - name: month
+        role: dimension
+        type: INT
+        description: 月份数字 1-12。
+        alias: [月, 月份]
+        examples: [1, 2, 3, 12]
+        sync: false
+      - name: year_month
+        role: dimension
+        type: VARCHAR
+        description: 年月字符串，格式 yyyy-MM。
+        alias: [年月, 哪个月]
+        examples: ["2025-12", "2026-02"]
+        sync: true
+      - name: day
+        role: dimension
+        type: INT
+        description: 日。
+        alias: [号, 日期数字]
+        examples: [1, 15, 28]
+        sync: false
+      - name: is_weekend
+        role: dimension
+        type: TINYINT
+        description: 是否周末，1=周末，0=工作日。
+        alias: [周末, 工作日]
+        examples: [0, 1]
+        sync: false
+
+  - name: dim_narrator
+    role: dim
+    description: 主播与演播团队维度表。
+    columns:
+      - name: narrator_id
+        role: primary_key
+        type: VARCHAR
+        description: 主播唯一标识。
+        alias: [主播ID]
+        examples: [NAR_001]
+        sync: false
+      - name: narrator_name
+        role: dimension
+        type: VARCHAR
+        description: 主播或演播团队名称。
+        alias: [主播, 演播者, 播主, CV]
+        examples: [林川, 苏禾工作室, 陈默]
+        sync: true
+      - name: voice_style
+        role: dimension
+        type: VARCHAR
+        description: 演播风格标签。
+        alias: [风格, 嗓音风格, 演播风格]
+        examples: [沉稳叙事, 沉浸演播, 风趣科普, 悬疑张力]
+        sync: true
+      - name: contract_tier
+        role: dimension
+        type: VARCHAR
+        description: 主播签约等级。
+        alias: [主播等级, 签约级别]
+        examples: [S, A, B, C]
+        sync: true
+
+  - name: dim_album
+    role: dim
+    description: 专辑/有声书维度表，描述书籍分类、演播形式、版权归属与定价模式。
+    columns:
+      - name: album_id
+        role: primary_key
+        type: VARCHAR
+        description: 专辑唯一标识。
+        alias: [专辑ID, 书ID]
+        examples: [ALBUM_001]
+        sync: false
+      - name: album_title
+        role: dimension
+        type: VARCHAR
+        description: 专辑/有声书名称。
+        alias: [书名, 专辑名, 作品名]
+        examples: [明朝那些事儿, 认知觉醒, 三体]
+        sync: true
+      - name: category
+        role: dimension
+        type: VARCHAR
+        description: 书籍一级分类。
+        alias: [分类, 品类, 题材, 类别]
+        examples: [历史, 商业, 心理, 悬疑, 文学, 科幻]
+        sync: true
+      - name: production_type
+        role: dimension
+        type: VARCHAR
+        description: 演播制作形式。
+        alias: [演播形式, 制作类型, 多人剧, 广播剧, 单播, 双播, AI朗读]
+        examples: [single_narrator, dual_host, multi_cast_drama, ai_tts]
+        sync: true
+      - name: narrator_id
+        role: foreign_key
+        type: VARCHAR
+        description: 关联主播ID。
+        alias: [主播ID]
+        sync: false
+      - name: copyright_id
+        role: dimension
+        type: VARCHAR
+        description: 版权方ID，用于版权方行级权限隔离。
+        alias: [版权方ID, CP]
+        examples: [CP_01, CP_02]
+        sync: true
+      - name: copyright_name
+        role: dimension
+        type: VARCHAR
+        description: 版权方名称。
+        alias: [版权方, 出版社, 合作方]
+        examples: [中信有声, 果麦文化, 声阅自制]
+        sync: true
+      - name: pricing_type
+        role: dimension
+        type: VARCHAR
+        description: 专辑收费模式。
+        alias: [定价类型, 收费模式, 付费方式]
+        examples: [vip_free, paid_album, freemium, free]
+        sync: true
+      - name: total_chapters
+        role: measure
+        type: INT
+        description: 专辑总集数。
+        alias: [总集数, 章节数]
+        examples: [24, 60]
+        sync: false
+      - name: free_chapters
+        role: measure
+        type: INT
+        description: 免费试听集数。
+        alias: [试听集数, 免费集数]
+        examples: [3, 5]
+        sync: false
+      - name: list_price
+        role: measure
+        type: DECIMAL
+        description: 单本购买标价（元）。
+        alias: [售价, 标价, 单价]
+        examples: [29.90, 49.00]
+        sync: false
+
+  - name: dim_listener
+    role: dim
+    description: 听众画像维度表，包含会员等级与地域信息；phone 为受控 PII 敏感列。
+    columns:
+      - name: listener_id
+        role: primary_key
+        type: VARCHAR
+        description: 听众唯一标识。
+        alias: [用户ID, 听众ID]
+        examples: [USER_10001]
+        sync: false
+      - name: nickname
+        role: dimension
+        type: VARCHAR
+        description: 听众昵称。
+        alias: [昵称, 用户名]
+        sync: false
+      - name: gender
+        role: dimension
+        type: VARCHAR
+        description: 性别。
+        alias: [性别]
+        examples: [男, 女, 未知]
+        sync: true
+      - name: age_group
+        role: dimension
+        type: VARCHAR
+        description: 年龄段分层。
+        alias: [年龄段, 年龄]
+        examples: [18-24, 25-34, 35-44, 45+]
+        sync: true
+      - name: vip_tier
+        role: dimension
+        type: VARCHAR
+        description: 会员等级，FREE=免费用户，VIP=畅听会员，SVIP=超级大会员。
+        alias: [会员等级, 大会员, 免费用户, 会员类型]
+        examples: [FREE, VIP, SVIP]
+        sync: true
+      - name: province
+        role: dimension
+        type: VARCHAR
+        description: 常驻省份。
+        alias: [省份, 省, 地区]
+        examples: [北京, 广东, 浙江, 江苏]
+        sync: true
+      - name: city
+        role: dimension
+        type: VARCHAR
+        description: 常驻城市。
+        alias: [城市]
+        examples: [北京, 深圳, 杭州, 上海]
+        sync: true
+      - name: phone
+        role: dimension
+        type: VARCHAR
+        sensitive: true
+        description: 【PII敏感字段】手机号，严禁普通角色或模型直接查询输出。
+        alias: [手机号, 电话, 联系方式]
+        sync: false
+
+  - name: dim_channel
+    role: dim
+    description: 终端与渠道维度表。
+    columns:
+      - name: channel_id
+        role: primary_key
+        type: VARCHAR
+        description: 渠道唯一标识。
+        alias: [渠道ID]
+        sync: false
+      - name: channel_code
+        role: dimension
+        type: VARCHAR
+        description: 渠道编码。
+        alias: [终端, 端口, 渠道编码]
+        examples: [app_ios, app_android, car_audio, smart_speaker, mini_program]
+        sync: true
+      - name: channel_name
+        role: dimension
+        type: VARCHAR
+        description: 渠道中文名称。
+        alias: [渠道, 端, 车载端, 音箱端]
+        examples: [iOS App, Android App, 车载端, 智能音箱, 微信小程序]
+        sync: true
+      - name: device_family
+        role: dimension
+        type: VARCHAR
+        description: 设备大类。
+        alias: [设备类型]
+        examples: [mobile, vehicle, speaker, wechat]
+        sync: true
+
+  - name: fact_play_session
+    role: fact
+    description: 播放会话事实表，记录每次听书播放的时长、完播、弃听、场景及伴读提问次数。
+    columns:
+      - name: session_id
+        role: primary_key
+        type: VARCHAR
+        description: 播放会话ID。
+        alias: [会话ID, 播放记录ID]
+        sync: false
+      - name: date_id
+        role: foreign_key
+        type: INT
+        description: 关联 dim_date.date_id。
+        alias: [日期]
+        sync: false
+      - name: listener_id
+        role: foreign_key
+        type: VARCHAR
+        description: 关联 dim_listener.listener_id。
+        alias: [听众ID, 用户ID]
+        sync: false
+      - name: album_id
+        role: foreign_key
+        type: VARCHAR
+        description: 关联 dim_album.album_id。
+        alias: [专辑ID]
+        sync: false
+      - name: narrator_id
+        role: foreign_key
+        type: VARCHAR
+        description: 关联 dim_narrator.narrator_id。
+        alias: [主播ID]
+        sync: false
+      - name: channel_id
+        role: foreign_key
+        type: VARCHAR
+        description: 关联 dim_channel.channel_id。
+        alias: [渠道ID]
+        sync: false
+      - name: chapter_no
+        role: dimension
+        type: INT
+        description: 播放的集数/章节号。
+        alias: [集数, 章节号, 第几集]
+        sync: false
+      - name: chapter_duration_s
+        role: measure
+        type: INT
+        description: 该章节总时长（秒）。
+        alias: [章节时长]
+        sync: false
+      - name: play_seconds
+        role: measure
+        type: INT
+        description: 实际收听时长（秒）。
+        alias: [收听时长, 播放时长]
+        sync: false
+      - name: playback_speed
+        role: measure
+        type: DECIMAL
+        description: 播放倍速。
+        alias: [倍速]
+        examples: [1.00, 1.25, 1.50, 2.00]
+        sync: false
+      - name: listen_scene
+        role: dimension
+        type: VARCHAR
+        description: 收听场景。
+        alias: [场景, 通勤, 睡前, 助眠, 工作]
+        examples: [commute, bedtime, work, leisure]
+        sync: true
+      - name: is_trial_chapter
+        role: dimension
+        type: TINYINT
+        description: 是否试听集，1=是，0=否。
+        alias: [试听, 免费试听]
+        sync: false
+      - name: is_early_dropoff
+        role: measure
+        type: TINYINT
+        description: 是否前5分钟内弃听/划走，1=是，0=否。
+        alias: [划走, 弃听, 早退]
+        sync: false
+      - name: is_finished
+        role: measure
+        type: TINYINT
+        description: 是否有效完播（收听占比>=85%），1=是，0=否。
+        alias: [完播, 听完]
+        sync: false
+      - name: companion_qa_count
+        role: measure
+        type: INT
+        description: 该次播放中触发 AI 伴读提问的次数。
+        alias: [伴读提问数, 提问次数]
+        sync: false
+
+  - name: fact_subscription_order
+    role: fact
+    description: 订阅与付费订单事实表，涵盖 VIP 新购、续费、单本买断、听书币充值及退款。
+    columns:
+      - name: order_id
+        role: primary_key
+        type: VARCHAR
+        description: 订单ID。
+        alias: [订单号]
+        sync: false
+      - name: date_id
+        role: foreign_key
+        type: INT
+        description: 关联 dim_date.date_id。
+        sync: false
+      - name: listener_id
+        role: foreign_key
+        type: VARCHAR
+        description: 关联 dim_listener.listener_id。
+        sync: false
+      - name: album_id
+        role: foreign_key
+        type: VARCHAR
+        description: 关联 dim_album.album_id（VIP 订单可为空）。
+        sync: false
+      - name: channel_id
+        role: foreign_key
+        type: VARCHAR
+        description: 关联 dim_channel.channel_id。
+        sync: false
+      - name: order_type
+        role: dimension
+        type: VARCHAR
+        description: 订单类型。
+        alias: [订单类型, 业务类型, 新购, 续费, 单本购, 充值]
+        examples: [vip_new, vip_renew, album_buy, coin_recharge]
+        sync: true
+      - name: pay_channel
+        role: dimension
+        type: VARCHAR
+        description: 支付渠道。
+        alias: [支付方式, 苹果支付, 微信支付, 支付宝]
+        examples: [wechat, alipay, apple_iap]
+        sync: true
+      - name: order_amount
+        role: measure
+        type: DECIMAL
+        description: 实付金额（元）。
+        alias: [实付金额, 销售额, 营收, 流水]
+        sync: false
+      - name: coin_amount
+        role: measure
+        type: INT
+        description: 涉及的听书币数量。
+        alias: [听书币]
+        sync: false
+      - name: is_from_trial
+        role: dimension
+        type: TINYINT
+        description: 是否由试听集引导付费转化，1=是。
+        alias: [试听转化]
+        sync: false
+      - name: is_refunded
+        role: measure
+        type: TINYINT
+        description: 是否已退款，1=已退款，0=正常。
+        alias: [退款]
+        sync: false
+
+  - name: fact_service_feedback
+    role: fact
+    description: 客服工单与反馈融合事实表，汇总来自小二客服中枢的客诉、情绪分、转人工与智库拒答记录。
+    columns:
+      - name: ticket_id
+        role: primary_key
+        type: VARCHAR
+        description: 客服工单ID。
+        alias: [工单ID, 客诉ID]
+        sync: false
+      - name: date_id
+        role: foreign_key
+        type: INT
+        description: 关联 dim_date.date_id。
+        sync: false
+      - name: listener_id
+        role: foreign_key
+        type: VARCHAR
+        description: 关联 dim_listener.listener_id。
+        sync: false
+      - name: album_id
+        role: foreign_key
+        type: VARCHAR
+        description: 关联 dim_album.album_id（非单本问题可为空）。
+        sync: false
+      - name: channel_id
+        role: foreign_key
+        type: VARCHAR
+        description: 关联 dim_channel.channel_id。
+        sync: false
+      - name: issue_category
+        role: dimension
+        type: VARCHAR
+        description: 客诉或咨询问题类别。
+        alias: [问题类型, 客诉原因, 投诉类别]
+        examples: [billing_dispute, auto_renew, playback_bug, copyright_issue, content_error]
+        sync: true
+      - name: anger_score
+        role: measure
+        type: DECIMAL
+        description: 情绪升级打分（0.00 平静 ~ 2.00 极度愤怒）。
+        alias: [情绪分, 愤怒分]
+        sync: false
+      - name: is_handoff
+        role: measure
+        type: TINYINT
+        description: 是否触发转人工客服，1=是。
+        alias: [转人工]
+        sync: false
+      - name: is_resolved
+        role: measure
+        type: TINYINT
+        description: 工单是否已解决，1=是。
+        alias: [已解决]
+        sync: false
+      - name: rag_missed
+        role: measure
+        type: TINYINT
+        description: 是否因音文知识库资料不足而拒答，1=是。
+        alias: [知识库未命中, 拒答]
+        sync: false
+
+# 标准化指标字典（同步至 meta 库 metric_info 并用于微调与检索）
+metrics:
+  - id: completion_rate
+    name: 有效完播率
+    formula: SUM(fact_play_session.is_finished) * 1.0 / NULLIF(COUNT(fact_play_session.session_id), 0)
+    description: 有效完播（收听时长>=85%）的播放会话占总播放会话的比例。
+    alias: [完播率, 听完率]
+    relevant_columns: [fact_play_session.is_finished, fact_play_session.session_id]
+
+  - id: early_dropoff_rate
+    name: 5分钟弃听率
+    formula: SUM(fact_play_session.is_early_dropoff) * 1.0 / NULLIF(COUNT(fact_play_session.session_id), 0)
+    description: 前5分钟内划走/弃听的播放会话占比。
+    alias: [弃听率, 划走率, 前5分钟流失率]
+    relevant_columns: [fact_play_session.is_early_dropoff, fact_play_session.session_id]
+
+  - id: five_min_retention_rate
+    name: 5分钟留存率
+    formula: 1.0 - SUM(fact_play_session.is_early_dropoff) * 1.0 / NULLIF(COUNT(fact_play_session.session_id), 0)
+    description: 播放超过5分钟未弃听的会话占比。
+    alias: [留存率, 前5分钟留存]
+    relevant_columns: [fact_play_session.is_early_dropoff, fact_play_session.session_id]
+
+  - id: trial_to_paid_rate
+    name: 试听转付费率
+    formula: COUNT(DISTINCT CASE WHEN o.is_from_trial = 1 AND o.is_refunded = 0 THEN o.listener_id END) * 1.0 / NULLIF(COUNT(DISTINCT CASE WHEN p.is_trial_chapter = 1 THEN p.listener_id END), 0)
+    description: 通过试听产生有效付费（未退款）的去重听众数除以参与试听的去重听众数。
+    alias: [试听转化率, 付费转化率, Free-to-Paid]
+    relevant_columns: [fact_subscription_order.is_from_trial, fact_subscription_order.is_refunded, fact_subscription_order.listener_id, fact_play_session.is_trial_chapter, fact_play_session.listener_id]
+
+  - id: vip_renew_rate
+    name: VIP续费率
+    formula: COUNT(DISTINCT CASE WHEN order_type = 'vip_renew' AND is_refunded = 0 THEN listener_id END) * 1.0 / NULLIF(COUNT(DISTINCT CASE WHEN order_type IN ('vip_new', 'vip_renew') THEN listener_id END), 0)
+    description: 统计期内成功续费的去重 VIP 用户数占同期 VIP 付费总用户数（新购+续费）的比例。
+    alias: [续费率, 会员续费率]
+    relevant_columns: [fact_subscription_order.order_type, fact_subscription_order.is_refunded, fact_subscription_order.listener_id]
+
+  - id: net_revenue
+    name: 净实付销售额
+    formula: SUM(CASE WHEN fact_subscription_order.is_refunded = 0 THEN fact_subscription_order.order_amount ELSE 0 END)
+    description: 剔除已退款订单后的总实付金额（元）。
+    alias: [净营收, 净GMV, 有效销售额]
+    relevant_columns: [fact_subscription_order.order_amount, fact_subscription_order.is_refunded]
+
+  - id: album_paid_revenue
+    name: 单本付费销售额
+    formula: SUM(CASE WHEN order_type = 'album_buy' AND is_refunded = 0 THEN order_amount ELSE 0 END)
+    description: 仅统计未退款单本买断订单（album_buy）的实付金额。
+    alias: [单本营收, 专辑买断收入]
+    relevant_columns: [fact_subscription_order.order_type, fact_subscription_order.is_refunded, fact_subscription_order.order_amount]
+
+  - id: coin_gmv
+    name: 听书币充值总额
+    formula: SUM(CASE WHEN order_type = 'coin_recharge' AND is_refunded = 0 THEN order_amount ELSE 0 END)
+    description: 未退款听书币充值订单金额汇总。
+    alias: [听书币GMV, 充值金额]
+    relevant_columns: [fact_subscription_order.order_type, fact_subscription_order.is_refunded, fact_subscription_order.order_amount]
+
+  - id: refund_rate
+    name: 订单退款率
+    formula: SUM(is_refunded) * 1.0 / NULLIF(COUNT(order_id), 0)
+    description: 已退款订单数占总订单数的比例。
+    alias: [退费率, 退款率]
+    relevant_columns: [fact_subscription_order.is_refunded, fact_subscription_order.order_id]
+
+  - id: complaint_rate_per_1k_plays
+    name: 千次播放客诉率
+    formula: COUNT(DISTINCT fsf.ticket_id) * 1000.0 / NULLIF(COUNT(DISTINCT fps.session_id), 0)
+    description: 每 1000 次播放会话对应的去重客服工单数，需关联播放事实与反馈事实。
+    alias: [客诉率, 千播客诉]
+    relevant_columns: [fact_service_feedback.ticket_id, fact_play_session.session_id]
+
+  - id: companion_qa_density
+    name: 伴读提问密度
+    formula: SUM(fact_play_session.companion_qa_count) * 1.0 / NULLIF(COUNT(fact_play_session.session_id), 0)
+    description: 平均每次播放会话触发 AI 伴读提问的次数。
+    alias: [提问密度, 伴读互动率]
+    relevant_columns: [fact_play_session.companion_qa_count, fact_play_session.session_id]
+
+  - id: avg_listen_minutes_per_listener
+    name: 人均收听时长(分钟)
+    formula: SUM(fact_play_session.play_seconds) / 60.0 / NULLIF(COUNT(DISTINCT fact_play_session.listener_id), 0)
+    description: 统计期内总收听秒数换算为分钟后除以去重活跃听众数。
+    alias: [人均时长, 人均听书分钟数]
+    relevant_columns: [fact_play_session.play_seconds, fact_play_session.listener_id]

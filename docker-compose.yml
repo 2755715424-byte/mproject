@@ -1,0 +1,130 @@
+name: shengyue-ai
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: shengyue-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-shengyue}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-shengyue_dev_pass}
+      POSTGRES_DB: postgres
+      TZ: Asia/Shanghai
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./infra/postgres/init_databases.sql:/docker-entrypoint-initdb.d/00_init_databases.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-shengyue} -d postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: shengyue-redis
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.14.3
+    container_name: shengyue-elasticsearch
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - ES_JAVA_OPTS=-Xms512m -Xmx512m
+      - TZ=Asia/Shanghai
+    ports:
+      - "${ELASTICSEARCH_PORT:-9200}:9200"
+    volumes:
+      - es_data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:9200/_cluster/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+
+  minio:
+    image: minio/minio:latest
+    container_name: shengyue-minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin_dev_pass}
+    ports:
+      - "${MINIO_API_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  # 可选 Profile: 启用音文知识库向量引擎 (docker compose --profile rag up -d)
+  milvus-etcd:
+    profiles: ["rag"]
+    image: quay.io/coreos/etcd:v3.5.14
+    container_name: shengyue-milvus-etcd
+    environment:
+      - ETCD_AUTO_COMPACTION_MODE=revision
+      - ETCD_AUTO_COMPACTION_RETENTION=1000
+      - ETCD_QUOTA_BACKEND_BYTES=4294967296
+      - ETCD_SNAPSHOT_COUNT=50000
+    command: etcd -advertise-client-urls=http://127.0.0.1:2379 -listen-client-urls http://0.0.0.0:2379 --data-dir /etcd
+    volumes:
+      - milvus_etcd:/etcd
+
+  milvus-standalone:
+    profiles: ["rag"]
+    image: milvusdb/milvus:v2.4.13
+    container_name: shengyue-milvus
+    command: ["milvus", "run", "standalone"]
+    environment:
+      ETCD_ENDPOINTS: milvus-etcd:2379
+      MINIO_ADDRESS: minio:9000
+      MINIO_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin_dev_pass}
+    ports:
+      - "19530:19530"
+      - "9091:9091"
+    volumes:
+      - milvus_data:/var/lib/milvus
+    depends_on:
+      - milvus-etcd
+      - minio
+
+  # 说明：Doris 内存占用较高（建议 16GB+ RAM），本地轻量开发默认使用 postgres:16 的 audiobook_dw 库。
+  # 如需启用 Apache Doris 全量 OLAP 数仓，可在外部环境或 WSL2 中单独部署并执行 infra/doris/*.sql，
+  # 然后将 configs/app_config.yaml 中 dw.engine 切换为 doris。
+  doris-fe:
+    profiles: ["doris"]
+    image: apache/doris:fe-2.1.6
+    container_name: shengyue-doris-fe
+    hostname: doris-fe
+    environment:
+      - FE_SERVERS=fe1:127.0.0.1:9010
+      - FE_ID=1
+    ports:
+      - "8030:8030"
+      - "9030:9030"
+    volumes:
+      - doris_fe_meta:/opt/apache-doris/fe/doris-meta
+
+volumes:
+  postgres_data:
+  redis_data:
+  es_data:
+  minio_data:
+  milvus_etcd:
+  milvus_data:
+  doris_fe_meta:

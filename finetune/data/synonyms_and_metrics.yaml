@@ -1,0 +1,79 @@
+# 听书领域口语同义词、枚举值字典与澄清触发规则（3.2.1 语义映射核心资产）
+
+colloquial_mappings:
+  # 演播制作形式 dim_album.production_type
+  多人剧: {table: dim_album, column: production_type, value: multi_cast_drama}
+  广播剧: {table: dim_album, column: production_type, value: multi_cast_drama}
+  有声剧: {table: dim_album, column: production_type, value: multi_cast_drama}
+  单播: {table: dim_album, column: production_type, value: single_narrator}
+  双播: {table: dim_album, column: production_type, value: dual_host}
+  对谈: {table: dim_album, column: production_type, value: dual_host}
+  AI朗读: {table: dim_album, column: production_type, value: ai_tts}
+  AI合成: {table: dim_album, column: production_type, value: ai_tts}
+
+  # 会员等级 dim_listener.vip_tier
+  大会员: {table: dim_listener, column: vip_tier, value: SVIP}
+  超级会员: {table: dim_listener, column: vip_tier, value: SVIP}
+  SVIP: {table: dim_listener, column: vip_tier, value: SVIP}
+  畅听会员: {table: dim_listener, column: vip_tier, value: VIP}
+  普通会员: {table: dim_listener, column: vip_tier, value: VIP}
+  白嫖用户: {table: dim_listener, column: vip_tier, value: FREE}
+  免费用户: {table: dim_listener, column: vip_tier, value: FREE}
+
+  # 收费模式 dim_album.pricing_type
+  会员免费: {table: dim_album, column: pricing_type, value: vip_free}
+  单本买断: {table: dim_album, column: pricing_type, value: paid_album}
+  限免试听: {table: dim_album, column: pricing_type, value: freemium}
+
+  # 收听场景 fact_play_session.listen_scene
+  通勤: {table: fact_play_session, column: listen_scene, value: commute}
+  上下班: {table: fact_play_session, column: listen_scene, value: commute}
+  睡前: {table: fact_play_session, column: listen_scene, value: bedtime}
+  助眠: {table: fact_play_session, column: listen_scene, value: bedtime}
+  摸鱼/办公: {table: fact_play_session, column: listen_scene, value: work}
+  休闲: {table: fact_play_session, column: listen_scene, value: leisure}
+
+  # 播放行为度量
+  划走: {table: fact_play_session, column: is_early_dropoff, value: 1}
+  弃听: {table: fact_play_session, column: is_early_dropoff, value: 1}
+  早退: {table: fact_play_session, column: is_early_dropoff, value: 1}
+  听完: {table: fact_play_session, column: is_finished, value: 1}
+  完播: {table: fact_play_session, column: is_finished, value: 1}
+
+  # 订单与支付方式
+  苹果支付: {table: fact_subscription_order, column: pay_channel, value: apple_iap}
+  iOS内购: {table: fact_subscription_order, column: pay_channel, value: apple_iap}
+  微信支付: {table: fact_subscription_order, column: pay_channel, value: wechat}
+  支付宝: {table: fact_subscription_order, column: pay_channel, value: alipay}
+  单本购: {table: fact_subscription_order, column: order_type, value: album_buy}
+  买断单: {table: fact_subscription_order, column: order_type, value: album_buy}
+  续费单: {table: fact_subscription_order, column: order_type, value: vip_renew}
+  新开会员: {table: fact_subscription_order, column: order_type, value: vip_new}
+  充币: {table: fact_subscription_order, column: order_type, value: coin_recharge}
+
+  # 终端渠道 dim_channel.channel_code
+  车载端: {table: dim_channel, column: channel_code, value: car_audio}
+  车机: {table: dim_channel, column: channel_code, value: car_audio}
+  智能音箱: {table: dim_channel, column: channel_code, value: smart_speaker}
+  小程序: {table: dim_channel, column: channel_code, value: mini_program}
+
+  # 客诉类别 fact_service_feedback.issue_category
+  自动续费投诉: {table: fact_service_feedback, column: issue_category, value: auto_renew}
+  扣费争议: {table: fact_service_feedback, column: issue_category, value: billing_dispute}
+  播放故障: {table: fact_service_feedback, column: issue_category, value: playback_bug}
+  版权下架: {table: fact_service_feedback, column: issue_category, value: copyright_issue}
+  内容错误: {table: fact_service_feedback, column: issue_category, value: content_error}
+
+clarification_rules:
+  - trigger: "最近/近期/这阵子"
+    missing_slot: time_range
+    guidance: "需澄清具体时间区间，如 2026年1月、2026年Q1 或指定起止日期。"
+  - trigger: "卖得怎么样/表现好不好/数据如何/火不火"
+    missing_slot: metric_definition
+    guidance: "需澄清指标口径（如净实付销售额、单本付费销售额、有效完播率、试听转付费率）。"
+  - trigger: "各/排名/对比 (但未说明分组对象)"
+    missing_slot: granularity
+    guidance: "需澄清统计粒度（按分类、按专辑、按主播、按渠道还是按月）。"
+  - trigger: "会员 (但未区分 VIP / SVIP 或新购/续费)"
+    missing_slot: vip_or_order_scope
+    guidance: "需澄清是畅听 VIP、超级大会员 SVIP，还是新购/续费订单。"

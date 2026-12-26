@@ -1,0 +1,11 @@
+[project]
+name = "shengyue-text2sql-finetune"
+version = "0.1.0"
+description = "3.2 Audiobook Text2SQL Fine-Tuning & Evaluation Scaffold"
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic>=2.8.0",
+    "pyyaml>=6.0.1",
+    "httpx>=0.27.0",
+    "sqlglot>=25.0.0",
+]

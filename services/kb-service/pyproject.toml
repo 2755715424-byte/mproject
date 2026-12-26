@@ -1,0 +1,13 @@
+[project]
+name = "shengyue-kb-service"
+version = "0.1.0"
+description = "Audiobook Multimodal Audio-Text RAG Service (adapted from 掌柜智库)"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.30.0",
+    "pydantic>=2.8.0",
+    "langgraph>=0.2.0",
+    "pymilvus>=2.4.0",
+    "minio>=7.2.0",
+]

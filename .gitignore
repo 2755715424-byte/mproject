@@ -1,0 +1,55 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+env/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+dist/
+build/
+
+# Node / Frontend
+node_modules/
+frontend/*/dist/
+frontend/*/.vite/
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.crt
+
+# Local Data, Databases, Models & Artifacts
+*.db
+*.sqlite
+*.sqlite3
+volumes/
+logs/
+*.log
+finetune/output/
+finetune/models/
+finetune/data/generated/
+finetune/data/cache/
+wandb/
+runs/
+*.safetensors
+*.bin
+*.gguf
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
