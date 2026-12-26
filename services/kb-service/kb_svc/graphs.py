@@ -147,6 +147,17 @@ def build_query_graph(store: HybridChunkStore):
             doc_types=state.get("doc_types"),
             mode="hybrid",
         )
+        # 若按当前播放专辑过滤后无足够高分结果，自动放宽至全知识库重检一次
+        if state.get("resolved_album_id") and (not hits or hits[0][1] < 0.18):
+            broad_hits = store.search_hybrid(
+                query=state["query"],
+                top_k=6,
+                album_id=None,
+                doc_types=state.get("doc_types"),
+                mode="hybrid",
+            )
+            if broad_hits and broad_hits[0][1] >= (hits[0][1] if hits else 0.0):
+                return {"hybrid_hits": broad_hits, "resolved_album_id": None}
         return {"hybrid_hits": hits}
 
     def node_hyde_recall(state: QueryState) -> dict[str, Any]:

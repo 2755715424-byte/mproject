@@ -163,6 +163,12 @@ class AudiobookDataEngine:
         out = self.system_tpl
         for k, v in values.items():
             out = out.replace("{" + k + "}", v)
+        if state["role"] == "listener":
+            out += (
+                "\n\n## C 端听众个人统计附加规则\n"
+                "当用户询问个人收听历史（如“我听过哪些书”“我总共听了多久”“我最常听什么”）且未指定时间范围时，"
+                "请直接查询该 listener_id 的全部可用记录（不要追问 time_range 澄清）。"
+            )
         return out
 
     def _extract_confirmed_from_history(self, history: list[dict[str, str]]) -> dict[str, Any]:
@@ -265,6 +271,21 @@ class AudiobookDataEngine:
             uid_cond = row_filter or "listener_id = 'USER_10001'"
             if not uid_cond.startswith("fps."):
                 uid_cond = f"fps.{uid_cond}"
+            if any(k in q for k in ("听过", "哪些书", "哪些专辑", "听了什么", "记录", "书架", "播放历史")):
+                dt_cond = f" AND {date_sql}" if date_sql else ""
+                sql = (
+                    "SELECT a.album_id, a.album_title, a.category, COUNT(fps.session_id) AS plays, "
+                    "ROUND((SUM(fps.play_seconds) / 60.0)::numeric, 2) AS listen_minutes "
+                    "FROM fact_play_session fps JOIN dim_album a ON fps.album_id = a.album_id "
+                    "JOIN dim_date d ON fps.date_id = d.date_id "
+                    f"WHERE {uid_cond}{dt_cond} "
+                    "GROUP BY a.album_id, a.album_title, a.category ORDER BY plays DESC LIMIT 10;"
+                )
+                return SQLResponse(
+                    dialect=dialect, sql=sql, metrics_used=[],
+                    tables_used=["fact_play_session", "dim_album", "dim_date"],
+                    explanation="个人收听书单统计（PostgreSQL 方言 + listener_id 行级隔离）",
+                ).model_dump()
             if "分类" in q or "最常听" in q:
                 sql = (
                     "SELECT a.category, COUNT(fps.session_id) AS plays, "

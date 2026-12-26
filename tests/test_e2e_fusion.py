@@ -140,6 +140,28 @@ async def test_full_fusion_e2e(tmp_path: Path):
         assert stat_body["reply_type"] == "ANSWERER"
         assert len(stat_body["choices"]) >= 1
 
+        # 4b. 自然口语“我听过哪些书?”正确路由 personal_stats 并返回真实专辑列表
+        r_books = await c_ai.post(
+            "/internal/v1/agent/runs",
+            headers={**u_hdr, "X-Internal-Service-Token": INTERNAL_SERVICE_TOKEN},
+            json={"conversation_id": "conv_t1", "message": "我听过哪些书?", "current_album_id": "ALBUM_004"},
+        )
+        assert r_books.status_code == 200
+        books_body = r_books.json()
+        assert books_body["skill_code"] == "personal_stats"
+        assert books_body["reply_type"] == "ANSWERER"
+        assert "明朝那些事儿" in books_body["text"] or "认知觉醒" in books_body["text"] or "三体" in books_body["text"]
+
+        # 4c. 寒暄问候不再被知识库误拒答
+        r_hi = await c_ai.post(
+            "/internal/v1/agent/runs",
+            headers={**u_hdr, "X-Internal-Service-Token": INTERNAL_SERVICE_TOKEN},
+            json={"conversation_id": "conv_t1", "message": "你好，你能帮我做什么？"},
+        )
+        assert r_hi.status_code == 200
+        assert r_hi.json()["skill_code"] == "chitchat"
+        assert r_hi.json()["reply_type"] == "ANSWERER"
+
         # 5. VIP 自动续费查询 → 返回 cancel_auto_renew 动作 → 用户确认幂等关闭
         r_vip = await c_ai.post(
             "/internal/v1/agent/runs",

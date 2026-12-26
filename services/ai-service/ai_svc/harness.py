@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import sys
@@ -51,9 +52,10 @@ class AgentRunContext:
     current_chapter_no: int | None = None
 
 
-def triage_input(text: str) -> tuple[bool, SkillCode | None, float, str | None]:
-    """前置分诊（对应电商小二 Day11 双模型前置分诊逻辑）：判断转人工、情绪分与预选 Skill。"""
+def triage_input(text: str) -> tuple[bool, str | None, float, str | None]:
+    """确定性前置分诊（快速转人工 + 离线关键词兜底）。"""
     t = text.strip()
+    tl = t.lower()
     anger_score = 0.2
     if any(k in t for k in ("生气", "愤怒", "投诉", "坑人", "骗钱", "垃圾", "黑心", "太差")):
         anger_score = 1.7
@@ -67,12 +69,19 @@ def triage_input(text: str) -> tuple[bool, SkillCode | None, float, str | None]:
         reason = "买家主动要求转接人工客服" if explicit_handoff else ("高情绪投诉或严重争议需人工介入" if severe_dispute or anger_score >= 1.5 else "需人工协助")
         return True, None, anger_score, f"{reason}；本轮诉求：{t[:120]}"
 
-    # 预选初始 Skill
-    if any(k in t for k in ("今年听了", "听了多少", "听书分钟", "最常听", "听书统计", "听书数据", "按月听")):
+    # 寒暄 / 能力引导
+    if any(k in tl for k in ("你好", "您好", "嗨", "你是谁", "你能做什么", "能帮我做什么", "hi", "hello")) and len(t) <= 20:
+        return False, "chitchat", anger_score, None
+
+    # 个人听书统计与收听记录
+    if any(k in t for k in (
+        "今年听了", "听了多少", "听书分钟", "最常听", "听书统计", "听书数据", "按月听",
+        "听过", "哪些书", "哪些专辑", "听了什么", "播放历史", "播放记录", "听书记录", "书架",
+    )):
         return False, "personal_stats", anger_score, None
-    if any(k in t for k in ("退款", "退钱", "售后", "扣费", "AS_")):
+    if any(k in t for k in ("退款", "退钱", "售后", "AS_")):
         return False, "refund_after_sale", anger_score, None
-    if any(k in t for k in ("VIP", "SVIP", "续费", "会员", "订单", "ORDER_", "SUB_", "账单", "多少钱")):
+    if any(k in t for k in ("VIP", "SVIP", "续费", "取消续费", "关掉续费", "会员", "到期", "扣费", "订单", "ORDER_", "SUB_", "账单", "多少钱")):
         if any(k in t for k in ("协议", "规则", "区别", "什么权益")):
             return False, "book_companion", anger_score, None
         return False, "membership_billing", anger_score, None
@@ -83,6 +92,60 @@ def triage_input(text: str) -> tuple[bool, SkillCode | None, float, str | None]:
     if any(k in t for k in ("推荐", "找书", "演播", "多人剧", "免费", "专辑")):
         return False, "book_discovery", anger_score, None
     return False, "book_companion", anger_score, None
+
+
+_VALID_ROUTES = set(SKILL_CATALOG.keys()) | {"chitchat"}
+
+
+async def triage_input_async(
+    text: str,
+    current_album_id: str | None = None,
+) -> tuple[bool, str | None, float, str | None]:
+    """LLM 优先前置分诊：保留快速转人工规则，常规提问优先用大模型精准识别技能路由。"""
+    need_ho, fallback_skill, anger, summary = triage_input(text)
+    if need_ho:
+        return True, None, anger, summary
+
+    endpoints = get_general_endpoints()
+    if not endpoints:
+        return False, fallback_skill, anger, None
+
+    prompt = (
+        "你是听书平台的意图路由器。根据用户问题选择唯一最合适的技能编码，只输出 JSON：\n"
+        '{"skill": "...", "need_handoff": false, "anger_score": 0.2, "handoff_summary": null}\n'
+        "可选 skill：\n"
+        "- personal_stats：询问用户本人听过哪些书、播放历史、书架、收听时长、常听分类等个人数据\n"
+        "- book_companion：询问书籍内容、概念解释、情节观点、章节时间点，或平台 VIP/退款规则条款\n"
+        "- book_discovery：选书推荐、找某类专辑、对比演播版本或价格\n"
+        "- membership_billing：查询本人 VIP/SVIP 订阅状态、自动续费、历史订单、账单\n"
+        "- refund_after_sale：针对具体订单查询售后进度或申请退款\n"
+        "- device_playback：播放卡顿、离线缓存、车载蓝牙/音箱故障排查\n"
+        "- chitchat：打招呼、闲聊、询问助手能做什么\n"
+        "若用户强烈投诉或要求人工客服，将 need_handoff 设为 true 并填写 handoff_summary。"
+    )
+    user_ctx = f"用户消息：{text}\n当前播放专辑：{current_album_id or '无'}"
+    llm_res = await chat_completion_with_fallback(
+        [{"role": "system", "content": prompt}, {"role": "user", "content": user_ctx}],
+        endpoints,
+        temperature=0.0,
+        json_mode=True,
+    )
+    if llm_res is None:
+        return False, fallback_skill, anger, None
+    try:
+        raw = llm_res.content.strip()
+        fenced = re.search(r"```(?:json)?\s*([\s\S]*?)\s*```", raw, re.IGNORECASE)
+        if fenced:
+            raw = fenced.group(1).strip()
+        data = json.loads(raw)
+        if data.get("need_handoff"):
+            return True, None, float(data.get("anger_score", 1.5)), str(data.get("handoff_summary") or text[:120])
+        chosen = str(data.get("skill", "")).strip()
+        if chosen in _VALID_ROUTES:
+            return False, chosen, float(data.get("anger_score", anger)), None
+    except Exception:
+        pass
+    return False, fallback_skill, anger, None
 
 
 def _collect_strings(obj: Any, out: set[str]) -> None:
@@ -320,9 +383,24 @@ class AudiobookAgentRunner:
             r.raise_for_status()
             return r.json()
 
-    async def _dispatch_skill(self, ctx: AgentRunContext, skill: SkillCode, text: str) -> dict[str, Any]:
+    async def _dispatch_skill(self, ctx: AgentRunContext, skill: str, text: str) -> dict[str, Any]:
+        if skill == "chitchat":
+            return {
+                "reply_type": "ANSWERER",
+                "text": (
+                    "你好！我是「声阅智脑」听书伴读与客服助手，我可以帮你：\n"
+                    "1. 伴读问答：解释书里概念、观点并定位原音频时间点\n"
+                    "2. 个人记录：查你听过哪些书、今年按月听了多久\n"
+                    "3. 会员订单：查 VIP 自动续费、历史订单与退款引导\n"
+                    "4. 故障排查：车载蓝牙/离线缓存问题或一键转人工客服"
+                ),
+                "handoff_summary": None,
+                "choices": [],
+                "page_action": None,
+            }
+
         # SkillScopeMiddleware 等价物：仅允许调用当前技能声明的 tools
-        _ = SKILL_CATALOG[skill].tools
+        _ = SKILL_CATALOG[skill].tools  # type: ignore[index]
 
         if skill == "book_companion":
             res = await self.executor.execute(
@@ -501,8 +579,8 @@ class AudiobookAgentRunner:
             db.commit()
 
         try:
-            # 2. 前置分诊
-            need_handoff, skill_code, anger_score, summary = triage_input(message)
+            # 2. 前置分诊（LLM 优先 + 规则快路径兜底）
+            need_handoff, skill_code, anger_score, summary = await triage_input_async(message, ctx.current_album_id)
             if need_handoff:
                 out = {
                     "reply_type": "REQUEST_HANDOFF",
