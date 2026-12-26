@@ -134,8 +134,17 @@ class AudiobookDataEngine:
         for tbl in self.meta["tables"]:
             if tbl["name"] not in allowed:
                 continue
-            cols = ", ".join(c["name"] for c in tbl["columns"] if c["name"] not in state.get("forbidden_columns", []))
-            schema_lines.append(f"- {tbl['name']}({cols}): {tbl['description']}")
+            col_parts = []
+            for c in tbl["columns"]:
+                if c["name"] in state.get("forbidden_columns", []):
+                    continue
+                ctype = c.get("type", "")
+                ex = c.get("examples")
+                if ex:
+                    col_parts.append(f"{c['name']}({ctype}, 例:{ex})")
+                else:
+                    col_parts.append(f"{c['name']}({ctype})")
+            schema_lines.append(f"- {tbl['name']}: {tbl['description']}\n  字段: " + ", ".join(col_parts))
         metric_lines = [f"- {m['id']} ({m['name']}): {m['formula']}" for m in self.meta["metrics"]]
         val_lines = [
             f"{k}→{v['table']}.{v['column']}={v['value']}"

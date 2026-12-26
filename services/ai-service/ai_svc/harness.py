@@ -23,6 +23,7 @@ for p in (str(AI_ROOT), str(ROOT / "services")):
         sys.path.insert(0, p)
 
 from shared import load_module_from_file  # noqa: E402
+from shared.llm_client import chat_completion_with_fallback, get_general_endpoints  # noqa: E402
 from ai_svc.models import AgentToolCall, AgentTrace  # noqa: E402
 
 _catalog_mod = load_module_from_file("ai_svc_catalog", AI_ROOT / "app" / "catalog.py")
@@ -517,17 +518,66 @@ class AudiobookAgentRunner:
                 candidate = await self._dispatch_skill(ctx, final_skill, message)  # type: ignore[arg-type]
                 with self.session_factory() as db:
                     calls = list(db.scalars(select(AgentToolCall).where(AgentToolCall.trace_id == trace_id)).all())
-                ok, errs, validated = self.validator.validate(candidate, calls)
-                if not ok:
-                    # 纠错重试降级（保留同一 trace_id 证据）
-                    validated = {
-                        "reply_type": "DECLINE",
-                        "text": f"为确保信息准确，本次回复未通过校验护栏（{'; '.join(errs)}），建议您稍后重试或转人工客服核实。",
-                        "handoff_summary": None,
-                        "choices": [],
-                        "page_action": None,
-                    }
-                final_out = validated
+
+                model_name_used = "harness-local+validated"
+                in_tok = max(16, len(message) * 2)
+                out_tok = max(24, len(candidate["text"]))
+
+                # 若已配置在线 LLM，则基于工具真实证据进行自然语言润色，并经 OutputValidator 校验（失败带原因重试 1 次）
+                endpoints = get_general_endpoints()
+                if endpoints and candidate.get("reply_type") == "ANSWERER" and calls:
+                    ev_summary = [
+                        {"tool": c.tool_name, "success": c.success, "data": c.result.get("data")}
+                        for c in calls if c.success
+                    ]
+                    sys_msg = (
+                        "你是「声阅智脑」听书平台客服与伴读助手。"
+                        "请严格依据工具证据和草稿回答，用自然简洁的中文回复用户。"
+                        "硬性规则：1）保留所有业务编号（ALBUM_/ORDER_/SUB_/AS_）、引用标签 [S1]/[S2] 与音频时间戳；"
+                        "2）不得编造未出现在证据里的事实或时间点；"
+                        "3）你只读不写，绝对不得声称“已经/已为您取消续费或退款”，只能引导用户点击按钮确认。"
+                    )
+                    llm_msgs: list[dict[str, str]] = [
+                        {"role": "system", "content": sys_msg},
+                        {"role": "user", "content": f"用户问题：{message}\n\n已核验草稿：{candidate['text']}\n\n工具证据：{ev_summary}"},
+                    ]
+                    accepted_llm = None
+                    for attempt in range(2):
+                        llm_res = await chat_completion_with_fallback(llm_msgs, endpoints, temperature=0.1)
+                        if llm_res is None:
+                            break
+                        model_name_used = llm_res.model_name
+                        in_tok += llm_res.input_tokens
+                        out_tok += llm_res.output_tokens
+                        trial = {**candidate, "text": llm_res.content.strip()}
+                        t_ok, t_errs, t_val = self.validator.validate(trial, list(calls))
+                        if t_ok:
+                            accepted_llm = t_val
+                            break
+                        llm_msgs.append({"role": "assistant", "content": llm_res.content})
+                        llm_msgs.append({"role": "system", "content": f"上次回复未通过校验护栏：{'; '.join(t_errs)}。请修正并严格保留原证据与只读边界。"})
+                    if accepted_llm is not None:
+                        final_out = accepted_llm
+                    else:
+                        ok, errs, validated = self.validator.validate(candidate, calls)
+                        final_out = validated if ok else {
+                            "reply_type": "DECLINE",
+                            "text": f"为确保信息准确，本次回复未通过校验护栏（{'; '.join(errs)}），建议您稍后重试或转人工客服核实。",
+                            "handoff_summary": None,
+                            "choices": [],
+                            "page_action": None,
+                        }
+                else:
+                    ok, errs, validated = self.validator.validate(candidate, calls)
+                    if not ok:
+                        validated = {
+                            "reply_type": "DECLINE",
+                            "text": f"为确保信息准确，本次回复未通过校验护栏（{'; '.join(errs)}），建议您稍后重试或转人工客服核实。",
+                            "handoff_summary": None,
+                            "choices": [],
+                            "page_action": None,
+                        }
+                    final_out = validated
 
             latency_ms = int((time.perf_counter() - t0) * 1000)
             with self.session_factory() as db:
@@ -535,11 +585,11 @@ class AudiobookAgentRunner:
                 if tr:
                     tr.status = "COMPLETED"
                     tr.skill_code = final_skill
-                    tr.model_name = "harness-local+validated"
+                    tr.model_name = model_name_used if not need_handoff else "triage-fast-path"
                     tr.reply_type = final_out["reply_type"]
                     tr.result = final_out
-                    tr.input_tokens = max(16, len(message) * 2)
-                    tr.output_tokens = max(24, len(final_out["text"]))
+                    tr.input_tokens = in_tok if not need_handoff else max(16, len(message) * 2)
+                    tr.output_tokens = out_tok if not need_handoff else max(24, len(final_out["text"]))
                     tr.latency_ms = latency_ms
                     tr.finished_at = datetime.now(timezone.utc)
                     db.commit()

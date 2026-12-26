@@ -22,6 +22,18 @@ SERVICES = [
 def main() -> int:
     procs: list[tuple[str, subprocess.Popen]] = []
     base_env = os.environ.copy()
+    env_file = ROOT / ".env"
+    if env_file.exists():
+        from dotenv import dotenv_values
+        for k, v in dotenv_values(env_file).items():
+            if v is not None and k not in base_env:
+                base_env[k] = v
+    active_llm = (
+        f"{base_env.get('OPENAI_MODEL')} @ {base_env.get('OPENAI_BASE_URL')}"
+        if base_env.get("OPENAI_API_KEY") and base_env.get("OPENAI_BASE_URL")
+        else ("DeepSeek API" if base_env.get("DEEPSEEK_API_KEY") else "本地确定性引擎（未配置 LLM API）")
+    )
+    print(f"[LLM] 当前默认模型配置: {active_llm}")
     base_env["PYTHONPATH"] = os.pathsep.join([
         str(ROOT / "services"),
         str(ROOT / "services" / "audiobook-service"),

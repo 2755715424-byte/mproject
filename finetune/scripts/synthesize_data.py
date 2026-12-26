@@ -16,6 +16,14 @@ from typing import Any
 
 import yaml
 
+try:
+    from dotenv import load_dotenv
+    _env = Path(__file__).resolve().parents[2] / ".env"
+    if _env.exists():
+        load_dotenv(_env, override=False)
+except Exception:
+    pass
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "services" / "data-agent"))
 sys.path.insert(0, str(ROOT / "finetune" / "scripts"))
@@ -83,17 +91,26 @@ def synthesize_with_api(
         f"数仓结构：\n{schema_txt}\n\n指标口径：\n{metric_txt}\n\n口语映射：\n{value_txt}"
     )
 
+    body: dict[str, Any] = {
+        "model": model,
+        "messages": [{"role": "user", "content": syn_prompt}],
+        "temperature": 0.4,
+        "response_format": {"type": "json_object"},
+    }
     resp = httpx.post(
         f"{base_url.rstrip('/')}/chat/completions",
         headers={"Authorization": f"Bearer {api_key}"},
-        json={
-            "model": model,
-            "messages": [{"role": "user", "content": syn_prompt}],
-            "temperature": 0.4,
-            "response_format": {"type": "json_object"},
-        },
+        json=body,
         timeout=90.0,
     )
+    if resp.status_code in (400, 422):
+        body.pop("response_format", None)
+        resp = httpx.post(
+            f"{base_url.rstrip('/')}/chat/completions",
+            headers={"Authorization": f"Bearer {api_key}"},
+            json=body,
+            timeout=90.0,
+        )
     resp.raise_for_status()
     raw_content = resp.json()["choices"][0]["message"]["content"]
     payload = json.loads(raw_content)
@@ -160,9 +177,18 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="听书 Text2SQL 微调数据合成工具")
     parser.add_argument("--count", type=int, default=20, help="目标合成数量")
     parser.add_argument("--dry-run", action="store_true", help="仅检查配置与模板组装，不请求 API")
-    parser.add_argument("--base-url", default=os.getenv("DEEPSEEK_BASE_URL", "https://api.deepseek.com"))
-    parser.add_argument("--api-key", default=os.getenv("DEEPSEEK_API_KEY", ""))
-    parser.add_argument("--model", default="deepseek-chat")
+    parser.add_argument(
+        "--base-url",
+        default=os.getenv("OPENAI_BASE_URL") or os.getenv("DEEPSEEK_BASE_URL", "https://api.deepseek.com"),
+    )
+    parser.add_argument(
+        "--api-key",
+        default=os.getenv("OPENAI_API_KEY") or os.getenv("DEEPSEEK_API_KEY", ""),
+    )
+    parser.add_argument(
+        "--model",
+        default=os.getenv("OPENAI_MODEL") or os.getenv("DEEPSEEK_MODEL", "deepseek-chat"),
+    )
     parser.add_argument("--output", default=str(ROOT / "finetune" / "data" / "generated" / "sft_expanded.jsonl"))
     args = parser.parse_args()
 
