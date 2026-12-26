@@ -310,7 +310,7 @@ def _populate_mock_data(conn: sqlite3.Connection) -> None:
 
 def create_mock_dw(db_path: str | Path = ":memory:") -> sqlite3.Connection:
     """创建并填充听书星型数仓 SQLite 沙箱（默认内存模式）。"""
-    conn = sqlite3.connect(str(db_path))
+    conn = sqlite3.connect(str(db_path), check_same_thread=False)
     conn.executescript(DDL_SQLITE)
     _populate_mock_data(conn)
     return conn

@@ -82,33 +82,52 @@
 
 ## 三、 快速开始
 
-### 1. 一键项目健康检查与微调数据集验证（无需启动 Docker）
+### 1. 安装依赖（已统一根工作区）
 
 ```powershell
-# 验证配置/YAML/协议/安全护栏/数据集真实SQL执行/黄金评测集自检
-python scripts/check_project.py
+uv sync
 ```
 
-### 2. 启动本地轻量基础服务
+### 2. 一键启动全部 5 个微服务与三视角 Web 工作台（无需 Docker）
+
+```powershell
+.venv\Scripts\python.exe scripts/run_all.py
+```
+
+打开浏览器访问：**http://127.0.0.1:8000**（同源代理，零跨域），演示账号：
+- C 端听友：`user1 / user123`（SVIP，含自动续费订阅与听书记录）、`user2 / user123`
+- 人工客服：`staff1 / staff123`
+- 管理员：`admin / admin123`
+
+### 3. 一键健康检查 & 端到端集成测试
+
+```powershell
+# 配置 / YAML / 契约 / 3.2 数据集与黄金评测集自检
+.venv\Scripts\python.exe scripts/check_project.py
+
+# 5 服务全链路 E2E 集成测试
+.venv\Scripts\python.exe -m pytest -v tests/test_e2e_fusion.py
+```
+
+### 4. 启动本地中间件栈（可选，切换至生产 PG/Redis/ES/Milvus/Doris）
 
 ```powershell
 Copy-Item .env.example .env
-# 基础栈（PostgreSQL + Redis + Elasticsearch + MinIO）
 docker compose up -d
-
 # 如需启用音文 RAG 向量引擎 Milvus
 docker compose --profile rag up -d
 ```
 
-### 3. 运行 3.2 问数微调全流程
+### 5. 运行 3.2 问数微调全流程
 
-详见 [finetune/README.md](finetune/README.md)：本地完成数据校验与扩展合成后，上传 `finetune/` 到云端 GPU（如 AutoDL 24GB 4090）使用 **LLaMA-Factory** 执行 SFT → DPO 训练，再通过 vLLM 部署并用 `evaluate_text2sql.py` 输出 4 组基线对比报告。
+详见 [finetune/README.md](finetune/README.md)：本地完成数据校验与扩展合成后，上传 `finetune/` 到云端 GPU（如 AutoDL 24GB 4090）使用 **LLaMA-Factory** 执行 SFT → DPO 训练，再通过 vLLM 部署并设置 `USE_LOCAL_VLLM=true` 接入 `data-agent`。
 
 ---
 
 ## 四、 分阶段演进路线
 
-- [x] **Phase 1（当前）**：Monorepo 骨架、架构/Schema/微调设计文档、统一 DDL 与元数据目录、三态协议与安全护栏、3.2 问数微调数据与自动化评测脚手架
-- [ ] **Phase 2**：迁入电商小二 `customer-service` / `ai-service` 代码并接入听书 OLTP 业务服务
-- [ ] **Phase 3**：迁入掌柜智库导入与查询 LangGraph，加入 ASR 音频时间戳切片与伴读溯源校验
-- [ ] **Phase 4**：迁入 `data-agent` / `dataagent-mini` 多智能体归因流程，完成 `audiobook-sql-7B` 微调权重接入与端到端联调
+- [x] **Phase 1**：Monorepo 骨架、架构/Schema/微调设计文档、统一 DDL 与元数据目录、3.2 问数微调数据与自动化评测脚手架
+- [x] **Phase 2**：实现 `audiobook-service`（OLTP 演示库/JWT/幂等写操作）+ `customer-service`（800ms 轮次合并/`snapshot` 插话作废/人工接管/WebSocket）+ `ai-service`（前置分诊/Harness/三重 Validator/轨迹监控）
+- [x] **Phase 3**：实现 `kb-service`（LangGraph 导入+多路召回查询图/ASR 时间戳切片/HyDE+RRF+断崖截断/`[Sx]` 引文与拒答）
+- [x] **Phase 4**：实现 `data-agent`（LangGraph 问数图/三态协议/安全护栏/四阶段联合归因）+ 三视角统一 Web 工作台 + 全链路 E2E 测试通过
+- [ ] **Phase 5（下一步）**：扩充 3.2 训练集并在 AutoDL GPU 完成 `audiobook-sql-7B` SFT + DPO 微调与 4 组消融评测报告
